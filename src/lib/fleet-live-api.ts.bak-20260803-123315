@@ -1,0 +1,93 @@
+import type { Vehicle } from "@/lib/mock-data";
+
+interface FleetLiveVehicle {
+  id: string;
+  registration: string;
+  name: string;
+  status: "moving" | "parked" | "idling" | "offline";
+  speed: number;
+  heading: number;
+  ignition: boolean;
+  lat: number;
+  lng: number;
+  location: string;
+  area?: string;
+  lastUpdateSec: number;
+}
+
+interface FleetLiveResponse {
+  success: boolean;
+  vehicles: FleetLiveVehicle[];
+}
+
+function buildTrail(x = 50, y = 50) {
+  return Array.from({ length: 6 }, (_, i) => ({
+    x: x - (5 - i),
+    y: y - (5 - i),
+  }));
+}
+
+export async function fetchLiveVehicles(): Promise<Vehicle[]> {
+  const response = await fetch("/api/fleet-live", {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Fleet API returned ${response.status}`);
+  }
+
+  const data = (await response.json()) as FleetLiveResponse;
+
+  if (!data.success) {
+    throw new Error("Fleet API returned an unsuccessful response");
+  }
+
+  return data.vehicles.map((v, index) => ({
+    id: String(v.id),
+    registration: v.registration,
+    name: v.name,
+
+    make: "Live Vehicle",
+    model: "Tracked Asset",
+    year: new Date().getFullYear(),
+
+    category: "Truck",
+    driverId: null,
+
+    status: v.status,
+    speed: Math.round(v.speed),
+    heading: Math.round(v.heading),
+
+    ignition: v.ignition,
+    gpsSignal: v.status === "offline" ? "weak" : "strong",
+
+    location: v.location,
+    area: v.area ?? "",
+
+    lat: v.lat,
+    lng: v.lng,
+
+    x: 40 + (index % 5) * 8,
+    y: 30 + Math.floor(index / 5) * 10,
+
+    odometer: 0,
+    fuelLevel: 0,
+    tankSize: 0,
+
+    todayDistance: 0,
+    tripDuration: "Live",
+
+    lastUpdateSec: v.lastUpdateSec,
+
+    nextServiceKm: 0,
+    nextServiceDate: "",
+
+    operational: "Active",
+
+    insuranceExpiry: "",
+    inspectionExpiry: "",
+
+    trail: buildTrail(),
+  }));
+}
