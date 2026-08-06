@@ -126,8 +126,33 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+const SIDEBAR_COLLAPSED_KEY = "fleetvision.sidebar.collapsed";
+
 function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [sidebarPreferenceLoaded, setSidebarPreferenceLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true");
+    } catch {
+      // Storage can be unavailable in privacy-restricted browser contexts.
+    } finally {
+      setSidebarPreferenceLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!sidebarPreferenceLoaded) return;
+
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+    } catch {
+      // The sidebar still works for the current session when storage is unavailable.
+    }
+  }, [collapsed, sidebarPreferenceLoaded]);
+
+  const toggleSidebar = () => setCollapsed((current) => !current);
 
   return (
     <div className="flex min-h-screen w-full bg-background">
@@ -137,14 +162,10 @@ function AppShell({ children }: { children: ReactNode }) {
           collapsed ? "w-[82px]" : "w-[320px]",
         )}
       >
-        <SidebarNav collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+        <SidebarNav collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          onToggleSidebar={() =>
-            setCollapsed((current) => !current)
-          }
-        />
+        <TopBar onToggleSidebar={toggleSidebar} />
         <main className="min-w-0 flex-1">{children}</main>
       </div>
     </div>

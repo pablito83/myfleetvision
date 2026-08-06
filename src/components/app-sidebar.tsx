@@ -1,41 +1,106 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { fleetSummary } from "@/lib/mock-data";
+import { useFleet } from "@/lib/fleet-store";
+
+type BadgeSource = "alerts" | "maintenance";
 
 type NavItem = {
   title: string;
   url: string;
+  activePaths: readonly string[];
   icon: string;
   color: string;
-  badge?: number;
+  badge?: BadgeSource;
 };
 
 export const navItems = [
-  { title: "Overview", url: "/", icon: "overview", color: "#3aa8ff" },
-  { title: "Live Tracking", url: "/live-tracking", icon: "live-tracking", color: "#f5f8fc" },
-  { title: "Vehicles", url: "/vehicles", icon: "vehicles", color: "#1fd790" },
-  { title: "Drivers", url: "/drivers", icon: "drivers", color: "#22d394" },
-  { title: "Trips", url: "/trips", icon: "trips", color: "#2684ff" },
-  { title: "Geofences", url: "/geofences", icon: "geofences", color: "#a568ef" },
+  {
+    title: "Overview",
+    url: "/",
+    activePaths: ["/", "/command"],
+    icon: "overview",
+    color: "#3aa8ff",
+  },
+  {
+    title: "Live Tracking",
+    url: "/live-tracking",
+    activePaths: ["/live-tracking", "/tracking"],
+    icon: "live-tracking",
+    color: "#f5f8fc",
+  },
+  {
+    title: "Vehicles",
+    url: "/vehicles",
+    activePaths: ["/vehicles"],
+    icon: "vehicles",
+    color: "#1fd790",
+  },
+  {
+    title: "Drivers",
+    url: "/drivers",
+    activePaths: ["/drivers"],
+    icon: "drivers",
+    color: "#22d394",
+  },
+  {
+    title: "Trips",
+    url: "/trips",
+    activePaths: ["/trips"],
+    icon: "trips",
+    color: "#2684ff",
+  },
+  {
+    title: "Geofences",
+    url: "/geofences",
+    activePaths: ["/geofences"],
+    icon: "geofences",
+    color: "#a568ef",
+  },
   {
     title: "Alerts",
     url: "/alerts",
+    activePaths: ["/alerts"],
     icon: "alerts",
     color: "#ff3d48",
-    badge: fleetSummary.criticalAlerts,
+    badge: "alerts",
   },
-  { title: "Fuel", url: "/fuel", icon: "fuel", color: "#ffc21c" },
+  {
+    title: "Fuel",
+    url: "/fuel",
+    activePaths: ["/fuel"],
+    icon: "fuel",
+    color: "#ffc21c",
+  },
   {
     title: "Maintenance",
     url: "/maintenance",
+    activePaths: ["/maintenance"],
     icon: "maintenance",
     color: "#298bff",
-    badge: fleetSummary.maintenanceDue,
+    badge: "maintenance",
   },
-  { title: "Reports", url: "/reports", icon: "reports", color: "#2788ff" },
-  { title: "Billing", url: "/billing", icon: "billing", color: "#18d58f" },
-  { title: "Settings", url: "/settings", icon: "settings", color: "#f3f7fb" },
+  {
+    title: "Reports",
+    url: "/reports",
+    activePaths: ["/reports"],
+    icon: "reports",
+    color: "#2788ff",
+  },
+  {
+    title: "Billing",
+    url: "/billing",
+    activePaths: ["/billing"],
+    icon: "billing",
+    color: "#18d58f",
+  },
+  {
+    title: "Settings",
+    url: "/settings",
+    activePaths: ["/settings"],
+    icon: "settings",
+    color: "#f3f7fb",
+  },
 ] as const satisfies readonly NavItem[];
 
 const groups = [
@@ -43,6 +108,21 @@ const groups = [
   { label: "Fleet", items: ["Vehicles", "Drivers", "Fuel", "Maintenance"] },
   { label: "Business", items: ["Alerts", "Reports", "Billing", "Settings"] },
 ] as const;
+
+const normalizePath = (pathname: string) => {
+  const withoutQuery = pathname.split(/[?#]/, 1)[0] || "/";
+  return withoutQuery.length > 1 ? withoutQuery.replace(/\/+$/, "") : withoutQuery;
+};
+
+export function isNavItemActive(pathname: string, item: Pick<NavItem, "activePaths">) {
+  const currentPath = normalizePath(pathname);
+
+  return item.activePaths.some((activePath) =>
+    activePath === "/"
+      ? currentPath === "/"
+      : currentPath === activePath || currentPath.startsWith(`${activePath}/`),
+  );
+}
 
 export function SidebarNav({
   collapsed,
@@ -54,10 +134,24 @@ export function SidebarNav({
   onNavigate?: () => void;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { vehicles, alerts, maintenance } = useFleet();
+
+  const fleetStatus = {
+    total: vehicles.length,
+    moving: vehicles.filter((vehicle) => vehicle.status === "moving").length,
+    parked: vehicles.filter((vehicle) => vehicle.status === "parked").length,
+    offline: vehicles.filter((vehicle) => vehicle.status === "offline").length,
+    alerts: alerts.filter((alert) => alert.severity === "critical" && !alert.acknowledged)
+      .length,
+    maintenance: maintenance.filter(
+      (record) => record.status === "Upcoming" || record.status === "Overdue",
+    ).length,
+  };
 
   const renderItem = (title: string) => {
     const item = navItems.find((candidate) => candidate.title === title)!;
-    const active = item.url === "/" ? pathname === "/" : pathname.startsWith(item.url);
+    const active = isNavItemActive(pathname, item);
+    const badgeValue = item.badge ? fleetStatus[item.badge] : undefined;
 
     const link = (
       <Link
@@ -77,14 +171,14 @@ export function SidebarNav({
           }}
         />
         <span className="fleet-nav-label">{item.title}</span>
-        {item.badge ? (
+        {badgeValue ? (
           <strong
             className={cn(
               "fleet-nav-badge",
               item.title === "Alerts" ? "is-critical" : "is-warning",
             )}
           >
-            {item.badge}
+            {badgeValue}
           </strong>
         ) : null}
       </Link>
@@ -100,9 +194,15 @@ export function SidebarNav({
     );
   };
 
-  const movingPercent = (fleetSummary.moving / fleetSummary.total) * 100;
-  const parkedPercent = (fleetSummary.parked / fleetSummary.total) * 100;
-  const offlinePercent = (fleetSummary.offline / fleetSummary.total) * 100;
+  const movingPercent = fleetStatus.total
+    ? (fleetStatus.moving / fleetStatus.total) * 100
+    : 0;
+  const parkedPercent = fleetStatus.total
+    ? (fleetStatus.parked / fleetStatus.total) * 100
+    : 0;
+  const offlinePercent = fleetStatus.total
+    ? (fleetStatus.offline / fleetStatus.total) * 100
+    : 0;
 
   return (
     <div className={cn("fleet-sidebar", collapsed && "is-collapsed")}>
@@ -132,11 +232,11 @@ export function SidebarNav({
       <div className="fleet-unit-card">
         <div className="fleet-unit-title">
           <span>Tracked Units</span>
-          <strong>{fleetSummary.total}</strong>
+          <strong>{fleetStatus.total}</strong>
         </div>
         <div
           className="fleet-status-bar"
-          aria-label={`${fleetSummary.moving} moving, ${fleetSummary.parked} parked, ${fleetSummary.offline} offline`}
+          aria-label={`${fleetStatus.moving} moving, ${fleetStatus.parked} parked, ${fleetStatus.offline} offline`}
         >
           <i className="is-moving" style={{ width: `${movingPercent}%` }} />
           <i className="is-parked" style={{ width: `${parkedPercent}%` }} />
@@ -146,15 +246,15 @@ export function SidebarNav({
         <div className="fleet-status-legend">
           <span>
             <i className="fleet-dot is-moving" />
-            {fleetSummary.moving} moving
+            {fleetStatus.moving} moving
           </span>
           <span>
             <i className="fleet-dot is-parked" />
-            {fleetSummary.parked} parked
+            {fleetStatus.parked} parked
           </span>
           <span>
             <i className="fleet-dot is-offline" />
-            {fleetSummary.offline} offline
+            {fleetStatus.offline} offline
           </span>
         </div>
       </div>
