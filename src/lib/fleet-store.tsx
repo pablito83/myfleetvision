@@ -1,4 +1,7 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { fetchLiveVehicles } from "@/lib/fleet-live-api";
+import { fetchHybridSnapshot } from "@/lib/hybrid-fleet-api";
 
 import {
   alerts as seedAlerts,
@@ -35,6 +38,9 @@ interface FleetState {
   maintenance: MaintenanceRecord[];
   geofences: Geofence[];
   organisationId: string;
+  dataStatus: "loading" | "live" | "partial" | "stale" | "mock";
+  lastSyncedAt: string | null;
+  dataError: string | null;
 }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -53,6 +59,9 @@ const initialState = (): FleetState => ({
   maintenance: clone(seedMaintenance),
   geofences: clone(seedGeofences),
   organisationId: organisations[0].id,
+  dataStatus: "loading",
+  lastSyncedAt: null,
+  dataError: null,
 });
 
 interface FleetActions {
@@ -69,6 +78,7 @@ interface FleetActions {
   setAlertStatus: (id: string, status: AlertStatus, assignee?: string | null) => void;
   addAlertNote: (id: string, note: string) => void;
   setOrganisation: (id: string) => void;
+  refreshHybridData: () => Promise<void>;
   reset: () => void;
 }
 
@@ -81,11 +91,105 @@ const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
 export function FleetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FleetState>(initialState);
 
+  const refreshHybridData = useCallback(async () => {
+    const results = await Promise.allSettled([
+      fetchLiveVehicles(),
+      fetchHybridSnapshot(seedDrivers),
+    ]);
+
+    setState((current) => {
+      const liveVehicles =
+        results[0].status === "fulfilled"
+          ? results[0].value
+          : null;
+      const snapshot =
+        results[1].status === "fulfilled"
+          ? results[1].value
+          : null;
+
+      if (!liveVehicles && !snapshot) {
+        return {
+          ...current,
+          dataStatus:
+            current.lastSyncedAt === null ? "mock" : "stale",
+          dataError:
+            "Live fleet data is temporarily unavailable.",
+        };
+      }
+
+      const vehicles = liveVehicles
+        ? liveVehicles.map((vehicle) => {
+            const previous = current.vehicles.find(
+              (item) =>
+                item.id === vehicle.id ||
+                item.registration === vehicle.registration,
+            );
+            return previous
+              ? {
+                  ...previous,
+                  ...vehicle,
+                  nextServiceKm: previous.nextServiceKm,
+                  nextServiceDate: previous.nextServiceDate,
+                  operational: previous.operational,
+                  insuranceExpiry: previous.insuranceExpiry,
+                  inspectionExpiry: previous.inspectionExpiry,
+                }
+              : vehicle;
+          })
+        : current.vehicles;
+
+      return {
+        ...current,
+        vehicles,
+        drivers:
+          snapshot && snapshot.drivers.length > 0
+            ? snapshot.drivers
+            : current.drivers,
+        trips: snapshot ? snapshot.trips : current.trips,
+        alerts: snapshot
+          ? snapshot.alerts.map((alert) => {
+              const previous = current.alerts.find(
+                (item) => item.id === alert.id,
+              );
+              return {
+                ...alert,
+                status: previous?.status ?? "Open",
+                assignee: previous?.assignee ?? null,
+                notes: previous?.notes ?? [],
+                acknowledged: previous?.acknowledged ?? false,
+              };
+            })
+          : current.alerts,
+        geofences: snapshot
+          ? snapshot.geofences
+          : current.geofences,
+        dataStatus:
+          liveVehicles && snapshot ? "live" : "partial",
+        lastSyncedAt:
+          snapshot?.generatedAt ?? new Date().toISOString(),
+        dataError:
+          liveVehicles && snapshot
+            ? null
+            : "Some fleet sources are temporarily unavailable.",
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    void refreshHybridData();
+    const timer = window.setInterval(
+      () => void refreshHybridData(),
+      30_000,
+    );
+    return () => window.clearInterval(timer);
+  }, [refreshHybridData]);
+
   const value = useMemo<FleetContextValue>(() => {
     const patch = (fn: (s: FleetState) => FleetState) => setState((s) => fn(s));
 
     return {
       ...state,
+      refreshHybridData,
       reset: () => setState(initialState()),
       setOrganisation: (organisationId) => patch((s) => ({ ...s, organisationId })),
       addVehicle: (input) => {
@@ -214,7 +318,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
           alerts: s.alerts.map((a) => (a.id === id ? { ...a, notes: [...a.notes, note] } : a)),
         })),
     };
-  }, [state]);
+  }, [state, refreshHybridData]);
 
   return <FleetContext.Provider value={value}>{children}</FleetContext.Provider>;
 }
