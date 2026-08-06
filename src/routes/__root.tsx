@@ -135,6 +135,8 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true");
+    } catch {
+      // Storage can be unavailable in privacy-restricted browser contexts.
     } finally {
       setSidebarPreferenceLoaded(true);
     }
@@ -143,7 +145,11 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!sidebarPreferenceLoaded) return;
 
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+    } catch {
+      // The sidebar still works for the current session when storage is unavailable.
+    }
   }, [collapsed, sidebarPreferenceLoaded]);
 
   const toggleSidebar = () => setCollapsed((current) => !current);
