@@ -134,7 +134,7 @@ function AppShell({ children }: { children: ReactNode }) {
       <aside
         className={cn(
           "sticky top-0 hidden h-screen shrink-0 border-r border-sidebar-border transition-[width] duration-200 lg:block",
-          collapsed ? "w-[72px]" : "w-64",
+          collapsed ? "w-[82px]" : "w-[320px]",
         )}
       >
         <SidebarNav collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
