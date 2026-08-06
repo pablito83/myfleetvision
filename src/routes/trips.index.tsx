@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { driverName, trips, vehicleLabel } from "@/lib/mock-data";
+import { useFleet } from "@/lib/fleet-store";
 
 export const Route = createFileRoute("/trips/")({
   head: () => ({
@@ -45,6 +45,11 @@ const statusTone: Record<string, string> = {
 };
 
 function TripsPage() {
+  const { trips, vehicles, drivers } = useFleet();
+  const vehicleLabel = (id: string) =>
+    vehicles.find((vehicle) => vehicle.id === id)?.registration ?? id;
+  const driverName = (id: string) =>
+    drivers.find((driver) => driver.id === id)?.name ?? "Unassigned";
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
 
@@ -61,7 +66,9 @@ function TripsPage() {
   }, [query, status]);
 
   const totalDistance = Math.round(trips.reduce((s, t) => s + t.distance, 0));
-  const avgSpeed = Math.round(trips.reduce((s, t) => s + t.avgSpeed, 0) / trips.length);
+  const avgSpeed = trips.length
+    ? Math.round(trips.reduce((s, t) => s + t.avgSpeed, 0) / trips.length)
+    : 0;
   const totalStops = trips.reduce((s, t) => s + t.stops, 0);
 
   return (
