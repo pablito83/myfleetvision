@@ -28,16 +28,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useFleet } from "@/lib/fleet-store";
 import {
   activityByHour,
   distanceTrend,
-  drivers,
   fuelTrend,
   kes,
   maintenanceCostTrend,
   speedingByDriver,
   utilisationTrend,
-  vehicles,
 } from "@/lib/mock-data";
 
 export const Route = createFileRoute("/reports")({
@@ -99,6 +98,8 @@ function Panel({
 }
 
 function ReportsPage() {
+  const { vehicles, drivers } = useFleet();
+
   return (
     <div className="space-y-5 p-4 md:p-6">
       <PageHeader
